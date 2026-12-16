@@ -42,6 +42,7 @@ export const OIDCError = () => {
       className={
         "flex items-center justify-center flex-col h-screen max-w-lg mx-auto"
       }
+      data-testid={"login-error"}
     >
       <div
         className={

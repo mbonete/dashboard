@@ -2,13 +2,19 @@
 
 import {
   AuthorityConfiguration,
+  OidcClient,
   OidcConfiguration,
   OidcProvider,
 } from "@axa-fr/react-oidc";
 import FullScreenLoading from "@components/ui/FullScreenLoading";
 import loadConfig, { buildExtras } from "@utils/config";
 import { usePathname, useRouter } from "next/navigation";
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
+import {
+  isStaleLoginCallback,
+  leaveLoginCallback,
+  restoreExistingSession,
+} from "@/auth/loginCallback";
 import { OIDCError } from "@/auth/OIDCError";
 import { SecureProvider } from "@/auth/SecureProvider";
 
@@ -40,16 +46,33 @@ const onEvent = (configurationName: any, eventName: any, data: any) => {
 export default function OIDCProvider({ children }: Props) {
   const [providerConfig, setProviderConfig] = useState<OidcConfiguration>();
   const [mounted, setMounted] = useState(false);
+  const [recovering, setRecovering] = useState(false);
   const router = useRouter();
   const path = usePathname();
 
   const withCustomHistory = () => {
     return {
-      replaceState: (url: any) => {
-        window?.location?.replace(url);
+      replaceState: (url?: string | null) => {
+        leaveLoginCallback(url || "/");
       },
     };
   };
+
+  const handleEvent = useCallback(
+    (configurationName: string, eventName: string, data: unknown) => {
+      onEvent(configurationName, eventName, data);
+      if (eventName !== OidcClient.eventNames.loginCallbackAsync_error) return;
+      if (!isStaleLoginCallback(data)) return;
+      // Set while the library publishes the error, so its error screen never
+      // renders: the user continues with the session this tab has, if any.
+      setRecovering(true);
+      restoreExistingSession(configurationName).then((signedIn) => {
+        if (signedIn) leaveLoginCallback("/");
+        else setRecovering(false);
+      });
+    },
+    [],
+  );
 
   useEffect(() => {
     setProviderConfig({
@@ -85,10 +108,10 @@ export default function OIDCProvider({ children }: Props) {
       configuration={providerConfig}
       withCustomHistory={withCustomHistory}
       authenticatingComponent={FullScreenLoading}
-      authenticatingErrorComponent={OIDCError}
+      authenticatingErrorComponent={recovering ? FullScreenLoading : OIDCError}
       loadingComponent={FullScreenLoading}
       callbackSuccessComponent={FullScreenLoading}
-      onEvent={onEvent}
+      onEvent={handleEvent}
       onSessionLost={() => void 0}
       //sessionLostComponent={SessionLost}
     >
